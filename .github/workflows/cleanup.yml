@@ -15,13 +15,45 @@ name: Retention
 #
 # Daily at 03:00 UTC is well inside the 72h window. The function is idempotent:
 # with nothing to delete it returns {"deleted": 0}.
+#
+# The `keepalive` job exists because "a cron job living in the repo" turned out
+# to have a way of dying silently too. In a public repository GitHub disables
+# scheduled workflows after 60 days without repository activity — and this repo
+# is a finished case study, so pushes are rare. The last push was 2026-09-27;
+# on 2026-11-27 this workflow went to `disabled_inactivity` straight after a
+# green run, and retention stopped again with nothing failing. Re-enabling the
+# workflow through the API resets that timer, so the job does it on every run.
+# It is a separate job so that a failed cleanup (Supabase down, secret missing)
+# cannot also let the schedule lapse. No dummy commits: a push to `main` would
+# run the full E2E suite and spend its anonymous sign-in quota (see ci.yml).
 
 on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
 
+# Read-only by default; `keepalive` raises `actions` to `write` on itself only.
+permissions:
+  contents: read
+
 jobs:
+  keepalive:
+    name: Keep this schedule from being auto-disabled
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow (resets the 60-day inactivity timer)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GITHUB_WORKFLOW_REF = owner/repo/.github/workflows/<file>@<ref>.
+          # Derived rather than hard-coded so a rename cannot break this quietly.
+          file="${GITHUB_WORKFLOW_REF%@*}"
+          file="${file##*/}"
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$file/enable"
+          echo "Re-enabled $file — next auto-disable no earlier than $(date -u -d '+60 days' +%F)." >> "$GITHUB_STEP_SUMMARY"
+
   cleanup:
     name: Delete parties older than 72h
     runs-on: ubuntu-latest
