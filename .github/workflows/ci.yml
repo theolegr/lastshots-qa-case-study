@@ -69,7 +69,11 @@ jobs:
 
   e2e:
     name: E2E tests (playwright)
-    runs-on: ubuntu-latest
+    # Pinned, unlike the other jobs: `playwright install` only knows the Ubuntu
+    # releases that existed when it shipped, and `ubuntu-latest` moved to 26.04,
+    # which the locked Playwright (1.58.2) refuses. Bump this together with
+    # Playwright.
+    runs-on: ubuntu-24.04
     needs: unit
     # Every PR runs `unit` (quota-free); only PRs that actually target `main`
     # spend anon sign-ins on the browser tiers. A stacked PR is gated by lint,
